@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
 const supabase = createClient(
@@ -8,256 +8,402 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 );
 
-const blank = {
+const blankProduct = {
   name: "",
   company: "",
   description: "",
   price: "",
-  discount_percent: "0",
+  discount_percent: 0,
   image_url: "",
+  is_active: true,
+};
+const blankOffer = {
+  title: "",
+  description: "",
+  image_url: "",
+  start_date: "",
+  end_date: "",
   is_active: true,
 };
 
 export default function AdminPage() {
   const [session, setSession] = useState(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [checking, setChecking] = useState(true);
-  const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [checking, setChecking] = useState(true);
+  const [allowed, setAllowed] = useState(false);
+  const [tab, setTab] = useState("chat");
   const [products, setProducts] = useState([]);
-  const [form, setForm] = useState(blank);
-  const [editingId, setEditingId] = useState(null);
-  const [saving, setSaving] = useState(false);
+  const [offers, setOffers] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [product, setProduct] = useState(blankProduct);
+  const [offer, setOffer] = useState(blankOffer);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [editingOffer, setEditingOffer] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [chat, setChat] = useState([
+    {
+      role: "assistant",
+      text: "স্বাগতম! আমি MediTab Admin Assistant। যেমন লিখুন: “Napa 500-এর দাম ১৫ টাকা করো”, “১০% ছাড়ের অফার তৈরি করো”, অথবা “সব পণ্য দেখাও”। আমি আগে পরিবর্তনের প্রস্তাব দেখাব; আপনার অনুমতি ছাড়া প্রকাশ করব না।",
+    },
+  ]);
+  const [command, setCommand] = useState("");
+  const [proposal, setProposal] = useState(null);
+  const [settings, setSettings] = useState({
+    shop_name: "MediTab Pharmacy",
+    owner_name: "A H Shahriar",
+    address: "Sanarpar London Market",
+    phone: "01622090205",
+    whatsapp: "01622090205",
+    email: "ahshahriar.true8.com@gmail.com",
+    hero_title_bn: "আপনার বিশ্বস্ত ফার্মেসি",
+    hero_text_bn:
+      "প্রয়োজনীয় ওষুধের তথ্য, পণ্যের মূল্য এবং বিশেষ অফার এখন এক জায়গায়।",
+  });
 
-  async function verify(userSession) {
-    setSession(userSession);
-    if (!userSession) {
-      setIsAdmin(false);
-      setProducts([]);
-      setChecking(false);
-      return;
+  const money = (v) => `৳ ${Number(v || 0).toLocaleString("en-BD")}`;
+  const refresh = async () => {
+    const [p, o, r, s] = await Promise.all([
+      supabase
+        .from("products")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("offers")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("order_requests")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(100),
+      supabase.from("site_content").select("*"),
+    ]);
+    if (!p.error) setProducts(p.data || []);
+    if (!o.error) setOffers(o.data || []);
+    if (!r.error) setOrders(r.data || []);
+    if (s.data) {
+      const next = { ...settings };
+      s.data.forEach((row) => {
+        if (row.section_key === "business") Object.assign(next, row);
+        if (row.section_key === "homepage") {
+          next.hero_title_bn = row.title_bn || next.hero_title_bn;
+          next.hero_text_bn = row.content_bn || next.hero_text_bn;
+        }
+      });
+      setSettings(next);
     }
-    const { data, error } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", userSession.user.id)
-      .eq("role", "admin")
-      .maybeSingle();
-
-    if (error || !data) {
-      setIsAdmin(false);
-      setMessage("এই অ্যাকাউন্টে Admin অনুমতি নেই।");
-    } else {
-      setIsAdmin(true);
-      setMessage("");
-      await loadProducts();
-    }
-    setChecking(false);
-  }
-
-  async function loadProducts() {
-    const { data, error } = await supabase
-      .from("products")
-      .select(
-        "id,name,company,description,price,discount_percent,image_url,is_active"
-      )
-      .order("created_at", { ascending: false });
-    if (error) setMessage("পণ্য লোড হয়নি: " + error.message);
-    else setProducts(data || []);
-  }
+  };
 
   useEffect(() => {
-    let alive = true;
+    let mounted = true;
     supabase.auth.getSession().then(({ data }) => {
-      if (alive) verify(data.session);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, newSession) => {
-        verify(newSession);
+      if (mounted) {
+        setSession(data.session);
+        setChecking(false);
       }
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) =>
+      setSession(next)
     );
     return () => {
-      alive = false;
+      mounted = false;
       listener.subscription.unsubscribe();
     };
   }, []);
 
-  async function login(e) {
+  useEffect(() => {
+    if (!session) {
+      setAllowed(false);
+      return;
+    }
+    (async () => {
+      const { data, error } = await supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", session.user.id)
+        .maybeSingle();
+      if (error || data?.role !== "admin") {
+        setAllowed(false);
+        setNotice(
+          "এই অ্যাকাউন্টে Admin অনুমতি নেই। Supabase user_roles-এ admin role পরীক্ষা করুন।"
+        );
+      } else {
+        setAllowed(true);
+        await refresh();
+      }
+    })();
+  }, [session]);
+
+  const login = async (e) => {
     e.preventDefault();
-    setMessage("লগইন হচ্ছে...");
-    const { data, error } = await supabase.auth.signInWithPassword({
+    setBusy(true);
+    setNotice("");
+    const { error } = await supabase.auth.signInWithPassword({
       email,
       password,
     });
-    if (error) setMessage("লগইন হয়নি: " + error.message);
-    else await verify(data.session);
-  }
-
-  async function logout() {
+    setBusy(false);
+    if (error) setNotice(error.message);
+  };
+  const logout = async () => {
     await supabase.auth.signOut();
-    setSession(null);
-    setIsAdmin(false);
-    setMessage("লগআউট হয়েছে।");
-  }
+    setAllowed(false);
+  };
 
-  async function saveProduct(e) {
+  const saveProduct = async (e) => {
     e.preventDefault();
-    setSaving(true);
-    setMessage("");
+    setBusy(true);
+    setNotice("");
     const payload = {
-      name: form.name.trim(),
-      company: form.company.trim() || null,
-      description: form.description.trim() || null,
-      price: Number(form.price),
-      discount_percent: Number(form.discount_percent || 0),
-      image_url: form.image_url.trim() || null,
-      is_active: Boolean(form.is_active),
+      ...product,
+      price: Number(product.price),
+      discount_percent: Number(product.discount_percent || 0),
     };
-    if (
-      !payload.name ||
-      !Number.isFinite(payload.price) ||
-      payload.price < 0 ||
-      !Number.isFinite(payload.discount_percent) ||
-      payload.discount_percent < 0 ||
-      payload.discount_percent > 100
-    ) {
-      setMessage("নাম, সঠিক দাম এবং ০–১০০% ছাড় লিখুন।");
-      setSaving(false);
-      return;
-    }
-    const result = editingId
-      ? await supabase.from("products").update(payload).eq("id", editingId)
+    const result = editingProduct
+      ? await supabase.from("products").update(payload).eq("id", editingProduct)
       : await supabase.from("products").insert(payload);
-    if (result.error) setMessage("সংরক্ষণ হয়নি: " + result.error.message);
-    else {
-      setMessage(editingId ? "পণ্য আপডেট হয়েছে।" : "নতুন পণ্য যোগ হয়েছে।");
-      setForm(blank);
-      setEditingId(null);
-      await loadProducts();
-    }
-    setSaving(false);
-  }
-
-  function editProduct(p) {
-    setEditingId(p.id);
-    setForm({
+    setBusy(false);
+    if (result.error) return setNotice(result.error.message);
+    setProduct(blankProduct);
+    setEditingProduct(null);
+    await refresh();
+    setNotice("পণ্য সংরক্ষণ হয়েছে।");
+  };
+  const editProduct = (p) => {
+    setProduct({
       name: p.name || "",
       company: p.company || "",
       description: p.description || "",
-      price: String(p.price ?? ""),
-      discount_percent: String(p.discount_percent ?? 0),
+      price: p.price ?? "",
+      discount_percent: p.discount_percent ?? 0,
       image_url: p.image_url || "",
       is_active: p.is_active !== false,
     });
+    setEditingProduct(p.id);
+    setTab("products");
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  async function deleteProduct(id) {
-    if (!window.confirm("এই পণ্যটি মুছে ফেলতে চান?")) return;
+  };
+  const deleteProduct = async (id) => {
+    if (!confirm("পণ্যটি মুছে ফেলবেন?")) return;
     const { error } = await supabase.from("products").delete().eq("id", id);
-    if (error) setMessage("মুছতে সমস্যা হয়েছে: " + error.message);
-    else {
-      setMessage("পণ্য মুছে ফেলা হয়েছে।");
-      await loadProducts();
+    setNotice(error?.message || "পণ্য মুছে ফেলা হয়েছে।");
+    await refresh();
+  };
+
+  const saveOffer = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    const result = editingOffer
+      ? await supabase.from("offers").update(offer).eq("id", editingOffer)
+      : await supabase.from("offers").insert(offer);
+    setBusy(false);
+    if (result.error) return setNotice(result.error.message);
+    setOffer(blankOffer);
+    setEditingOffer(null);
+    await refresh();
+    setNotice("অফার সংরক্ষণ হয়েছে।");
+  };
+  const deleteOffer = async (id) => {
+    if (!confirm("অফারটি মুছবেন?")) return;
+    const { error } = await supabase.from("offers").delete().eq("id", id);
+    setNotice(error?.message || "অফার মুছে ফেলা হয়েছে।");
+    await refresh();
+  };
+  const updateOrder = async (id, status) => {
+    const { error } = await supabase
+      .from("order_requests")
+      .update({ status })
+      .eq("id", id);
+    setNotice(error?.message || "অর্ডারের অবস্থা আপডেট হয়েছে।");
+    await refresh();
+  };
+
+  const saveBusinessSettings = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    const business = {
+      section_key: "business",
+      title_bn: settings.shop_name,
+      title_en: settings.shop_name,
+      content_bn: JSON.stringify({
+        owner_name: settings.owner_name,
+        address: settings.address,
+        phone: settings.phone,
+        whatsapp: settings.whatsapp,
+        email: settings.email,
+      }),
+      content_en: "",
+    };
+    const homepage = {
+      section_key: "homepage",
+      title_bn: settings.hero_title_bn,
+      title_en: settings.shop_name,
+      content_bn: settings.hero_text_bn,
+      content_en: "",
+    };
+    const a = await supabase
+      .from("site_content")
+      .upsert(business, { onConflict: "section_key" });
+    const b = await supabase
+      .from("site_content")
+      .upsert(homepage, { onConflict: "section_key" });
+    setBusy(false);
+    setNotice(a.error?.message || b.error?.message || "তথ্য সংরক্ষণ হয়েছে।");
+    await refresh();
+  };
+
+  // Free, rule-based assistant: proposes supported changes and asks for approval.
+  const runAssistant = () => {
+    const q = command.trim();
+    if (!q) return;
+    const lower = q.toLowerCase();
+    setChat((c) => [...c, { role: "user", text: q }]);
+    setCommand("");
+    let next = null;
+    const priceMatch = q.match(
+      /(.+?)\s*(?:এর|র)\s*দাম\s*(\d+(?:\.\d+)?)\s*টাকা/
+    );
+    const discountMatch = q.match(/(.+?)\s*(\d+(?:\.\d+)?)\s*%\s*ছাড়/);
+    const findProduct = (name) =>
+      products.find((p) =>
+        p.name.toLowerCase().includes(name.trim().toLowerCase())
+      );
+    if (priceMatch) {
+      const p = findProduct(priceMatch[1]);
+      if (p)
+        next = {
+          type: "product_update",
+          id: p.id,
+          data: { price: Number(priceMatch[2]) },
+          summary: `${p.name}-এর দাম ${money(p.price)} থেকে ${money( priceMatch[2] )} করা হবে।`,
+        };
+      else
+        setChat((c) => [
+          ...c,
+          {
+            role: "assistant",
+            text: "এই নামে পণ্য খুঁজে পাইনি। পণ্যের নামটি Admin-এর পণ্য তালিকায় আছে কি না দেখুন।",
+          },
+        ]);
+    } else if (discountMatch) {
+      const p = findProduct(discountMatch[1]);
+      if (p)
+        next = {
+          type: "product_update",
+          id: p.id,
+          data: { discount_percent: Number(discountMatch[2]) },
+          summary: `${p.name}-এ ${discountMatch[2]}% ছাড় দেওয়া হবে।`,
+        };
+      else
+        setChat((c) => [
+          ...c,
+          { role: "assistant", text: "এই নামে পণ্য খুঁজে পাইনি।" },
+        ]);
+    } else if (lower.includes("সব পণ্য") || lower.includes("product list")) {
+      setChat((c) => [
+        ...c,
+        {
+          role: "assistant",
+          text: products.length
+            ? "পণ্যের তালিকা:\n" +
+              products
+                .map(
+                  (p) =>
+                    `${p.name} — ${money(p.price)} — ${ p.is_active ? "সক্রিয়" : "বন্ধ" }`
+                )
+                .join("\n")
+            : "এখনো কোনো পণ্য নেই।",
+        },
+      ]);
+      return;
+    } else if (
+      lower.includes("যোগাযোগ") ||
+      lower.includes("ফোন নম্বর") ||
+      lower.includes("phone")
+    ) {
+      setChat((c) => [
+        ...c,
+        {
+          role: "assistant",
+          text: `ফোন: ${settings.phone}\nWhatsApp: ${settings.whatsapp}\nঠিকানা: ${settings.address}\nএগুলো বদলাতে “সাইট তথ্য” ট্যাবে যান।`,
+        },
+      ]);
+      return;
+    } else {
+      setChat((c) => [
+        ...c,
+        {
+          role: "assistant",
+          text: "এই ফ্রি সংস্করণে এখন পণ্যের দাম/ছাড় পরিবর্তন, পণ্যের তালিকা দেখা এবং যোগাযোগের তথ্য দেখানো যায়। অন্য কাজের জন্য সংশ্লিষ্ট Admin ট্যাব ব্যবহার করুন। পরিবর্তনের আগে সবসময় অনুমোদন চাওয়া হবে।",
+        },
+      ]);
+      return;
     }
-  }
+    if (next) {
+      setProposal(next);
+      setChat((c) => [
+        ...c,
+        {
+          role: "assistant",
+          text: `প্রস্তাব: ${next.summary}\n\nপ্রকাশের আগে নিচের “অনুমোদন করে প্রকাশ” চাপুন।`,
+        },
+      ]);
+    }
+  };
+  const approveProposal = async () => {
+    if (!proposal) return;
+    setBusy(true);
+    const { error } = await supabase
+      .from("products")
+      .update(proposal.data)
+      .eq("id", proposal.id);
+    setBusy(false);
+    if (error) setNotice(error.message);
+    else {
+      setNotice("অনুমোদিত পরিবর্তন প্রকাশ হয়েছে।");
+      setChat((c) => [
+        ...c,
+        {
+          role: "assistant",
+          text: "আপনার অনুমোদিত পরিবর্তন প্রকাশ করা হয়েছে।",
+        },
+      ]);
+      setProposal(null);
+      await refresh();
+    }
+  };
 
-  if (checking) return <main style={styles.wrap}>Admin যাচাই হচ্ছে...</main>;
-
+  if (checking) return <main className="admin-wrap">লোড হচ্ছে...</main>;
   if (!session)
     return (
-      <main style={styles.wrap}> <section style={styles.panel}> <h1 style={styles.heading}>MediTab Admin</h1> <p>শুধু অনুমোদিত Admin অ্যাকাউন্ট দিয়ে প্রবেশ করুন।</p> <form onSubmit={login} style={styles.form}> <label> ইমেইল <input style={styles.input} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /> </label> <label> পাসওয়ার্ড <input style={styles.input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required /> </label> <button style={styles.button}>লগইন</button> </form> {message && <p role="status">{message}</p>} <a href="/" style={styles.link}> ← ওয়েবসাইটে ফিরে যান </a> </section> </main>
+      <main className="admin-wrap"> <section className="admin-card login-card"> <h1>MediTab Admin</h1> <p>শুধু অনুমোদিত Admin প্রবেশ করতে পারবেন।</p> <form onSubmit={login}> <label> ইমেইল <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /> </label> <label> পাসওয়ার্ড <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required /> </label> <button disabled={busy}>{busy ? "অপেক্ষা করুন..." : "লগইন"}</button> </form> {notice && <p className="notice">{notice}</p>} </section> </main>
     );
-
-  if (!isAdmin)
+  if (!allowed)
     return (
-      <main style={styles.wrap}> <section style={styles.panel}> <h1 style={styles.heading}>Admin অনুমতি নেই</h1> <p>{message || "এই অ্যাকাউন্টটি Admin হিসেবে অনুমোদিত নয়।"}</p> <button style={styles.button} onClick={logout}> লগআউট </button> </section> </main>
+      <main className="admin-wrap"> <section className="admin-card"> <h1>MediTab Admin</h1> <p>{notice || "Admin অনুমতি যাচাই হচ্ছে..."}</p> <button onClick={logout}>লগআউট</button> </section> </main>
     );
 
   return (
-    <main style={styles.wrap}> <header style={styles.top}> <div> <h1 style={styles.heading}>MediTab Admin Panel</h1> <p>{session.user.email}</p> </div> <button style={styles.secondary} onClick={logout}> লগআউট </button> </header> <section style={styles.panel}> <h2>{editingId ? "পণ্য সম্পাদনা" : "নতুন পণ্য যোগ করুন"}</h2> <form onSubmit={saveProduct} style={styles.form}> <label> পণ্যের নাম * <input style={styles.input} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /> </label> <label> কোম্পানি <input style={styles.input} value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} /> </label> <label> বিবরণ <input style={styles.input} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value }) } /> </label> <label> দাম (৳) * <input style={styles.input} type="number" min="0" step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required /> </label> <label> ছাড় (%) <input style={styles.input} type="number" min="0" max="100" step="0.01" value={form.discount_percent} onChange={(e) => setForm({ ...form, discount_percent: e.target.value }) } /> </label> <label> ছবির URL <input style={styles.input} type="url" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} placeholder="https://..." /> </label> <label style={styles.check}> <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked }) } />{" "} ওয়েবসাইটে দেখাবে </label> <div style={styles.actions}> <button style={styles.button} disabled={saving}> {saving ? "সংরক্ষণ হচ্ছে..." : editingId ? "আপডেট করুন" : "পণ্য যোগ করুন"} </button> {editingId && ( <button type="button" style={styles.secondary} onClick={() => { setEditingId(null); setForm(blank); }} > বাতিল </button> )} </div> </form> {message && <p role="status">{message}</p>} </section> <section style={styles.panel}> <div style={styles.row}> <h2>পণ্যের তালিকা ({products.length})</h2> <button style={styles.secondary} onClick={loadProducts}> রিফ্রেশ </button> </div> {products.length === 0 ? ( <p>এখনো কোনো পণ্য নেই।</p> ) : ( products.map((p) => ( <article key={p.id} style={styles.item}> <div> <strong>{p.name}</strong> <div> {p.company || ""} · ৳ {p.price} ·{" "} {p.is_active ? "সক্রিয়" : "লুকানো"} </div> </div> <div style={styles.actions}> <button style={styles.secondary} onClick={() => editProduct(p)}> এডিট </button> <button style={styles.danger} onClick={() => deleteProduct(p.id)} > মুছুন </button> </div> </article> )) )} </section> <a href="/" style={styles.link}> ← ওয়েবসাইটে ফিরে যান </a> </main>
+    <main className="admin-wrap"> <header className="admin-top"> <div> <h1> MediTab <span>Admin</span> </h1> <small>{session.user.email}</small> </div> <button className="secondary" onClick={logout}> লগআউট </button> </header> {notice && ( <div className="notice"> {notice} <button className="notice-x" onClick={() => setNotice("")}> × </button> </div> )} <nav className="admin-tabs"> {[ ["chat", "AI সহকারী"], ["products", "পণ্য"], ["offers", "অফার"], ["orders", "অর্ডার"], ["settings", "সাইট তথ্য"], ].map(([id, label]) => ( <button key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)} > {label} </button> ))} </nav> {tab === "chat" && ( <section className="admin-card"> <h2>নিজস্ব MediTab Assistant</h2> <p className="muted"> এটি API-খরচবিহীন কমান্ড সহকারী। সমর্থিত পরিবর্তন আগে দেখাবে, আপনার অনুমতি ছাড়া কিছু প্রকাশ করবে না। </p> <div className="chat-log"> {chat.map((m, i) => ( <div key={i} className={`chat-bubble ${m.role}`}> {m.text} </div> ))} </div> {proposal && ( <div className="proposal"> <strong>পরিবর্তনের Preview</strong> <p>{proposal.summary}</p> <button disabled={busy} onClick={approveProposal}> অনুমোদন করে প্রকাশ </button> <button className="secondary" onClick={() => setProposal(null)}> বাতিল </button> </div> )} <form className="chat-form" onSubmit={(e) => { e.preventDefault(); runAssistant(); }} > <input value={command} onChange={(e) => setCommand(e.target.value)} placeholder="যেমন: Napa 500-এর দাম ১৫ টাকা করো" /> <button>পাঠান</button> </form> </section> )} {tab === "products" && ( <> <section className="admin-card"> <h2>{editingProduct ? "পণ্য সম্পাদনা" : "নতুন পণ্য যোগ করুন"}</h2> <form className="admin-form" onSubmit={saveProduct}> <label> পণ্যের নাম * <input value={product.name} onChange={(e) => setProduct({ ...product, name: e.target.value }) } required /> </label> <label> কোম্পানি <input value={product.company} onChange={(e) => setProduct({ ...product, company: e.target.value }) } /> </label> <label> বিবরণ <textarea value={product.description} onChange={(e) => setProduct({ ...product, description: e.target.value }) } /> </label> <label> দাম (৳) * <input type="number" min="0" step="0.01" value={product.price} onChange={(e) => setProduct({ ...product, price: e.target.value }) } required /> </label> <label> ছাড় (%) <input type="number" min="0" max="100" value={product.discount_percent} onChange={(e) => setProduct({ ...product, discount_percent: e.target.value }) } /> </label> <label> ছবির URL <input value={product.image_url} onChange={(e) => setProduct({ ...product, image_url: e.target.value }) } placeholder="https://..." /> </label> <label className="check"> <input type="checkbox" checked={product.is_active} onChange={(e) => setProduct({ ...product, is_active: e.target.checked }) } />{" "} ওয়েবসাইটে দেখাবে </label> <div className="actions"> <button disabled={busy}> {editingProduct ? "পরিবর্তন সংরক্ষণ" : "পণ্য যোগ করুন"} </button> {editingProduct && ( <button type="button" className="secondary" onClick={() => { setEditingProduct(null); setProduct(blankProduct); }} > বাতিল </button> )} </div> </form> </section> <section className="admin-card"> <div className="section-head"> <h2>পণ্যের তালিকা ({products.length})</h2> <button className="secondary" onClick={refresh}> রিফ্রেশ </button> </div> {products.map((p) => ( <div className="list-row" key={p.id}> <div> <strong>{p.name}</strong> <small> {p.company} · {money(p.price)} ·{" "} {p.is_active ? "সক্রিয়" : "বন্ধ"} </small> </div> <div className="actions"> <button className="secondary" onClick={() => editProduct(p)}> এডিট </button> <button className="danger" onClick={() => deleteProduct(p.id)} > মুছুন </button> </div> </div> ))} </section> </>
+      )}
+
+      {tab === "offers" && (
+        <> <section className="admin-card"> <h2>{editingOffer ? "অফার সম্পাদনা" : "নতুন অফার"}</h2> <form className="admin-form" onSubmit={saveOffer}> <label> অফারের শিরোনাম * <input value={offer.title} onChange={(e) => setOffer({ ...offer, title: e.target.value }) } required /> </label> <label> বিবরণ <textarea value={offer.description} onChange={(e) => setOffer({ ...offer, description: e.target.value }) } /> </label> <label> ছবির URL <input value={offer.image_url} onChange={(e) => setOffer({ ...offer, image_url: e.target.value }) } /> </label> <label> শুরুর তারিখ <input type="date" value={offer.start_date || ""} onChange={(e) => setOffer({ ...offer, start_date: e.target.value || null }) } /> </label> <label> শেষ তারিখ <input type="date" value={offer.end_date || ""} onChange={(e) => setOffer({ ...offer, end_date: e.target.value || null }) } /> </label> <label className="check"> <input type="checkbox" checked={offer.is_active} onChange={(e) => setOffer({ ...offer, is_active: e.target.checked }) } />{" "} সক্রিয় </label> <button disabled={busy}>অফার সংরক্ষণ</button> </form> </section> <section className="admin-card"> <h2>অফারের তালিকা ({offers.length})</h2> {offers.map((o) => ( <div className="list-row" key={o.id}> <div> <strong>{o.title}</strong> <small> {o.description} · {o.is_active ? "সক্রিয়" : "বন্ধ"} </small> </div> <div className="actions"> <button className="secondary" onClick={() => { setOffer({ title: o.title || "", description: o.description || "", image_url: o.image_url || "", start_date: o.start_date || "", end_date: o.end_date || "", is_active: o.is_active !== false, }); setEditingOffer(o.id); window.scrollTo({ top: 0, behavior: "smooth" }); }} > এডিট </button> <button className="danger" onClick={() => deleteOffer(o.id)}> মুছুন </button> </div> </div> ))} </section> </>
+      )}
+
+      {tab === "orders" && (
+        <section className="admin-card"> <div className="section-head"> <h2>কাস্টমার অর্ডার ({orders.length})</h2> <button className="secondary" onClick={refresh}> রিফ্রেশ </button> </div> {orders.length === 0 ? ( <p className="muted">এখনো কোনো অর্ডার নেই।</p> ) : ( orders.map((o) => ( <div className="list-row order-row" key={o.id}> <div> <strong> {o.product_name} × {o.quantity} </strong> <small> {o.customer_name} · {o.phone} {o.note ? ` · ${o.note}` : ""} </small> <small> {new Date(o.created_at).toLocaleString("bn-BD")} </small> </div> <select value={o.status || "নতুন"} onChange={(e) => updateOrder(o.id, e.target.value)} > <option>নতুন</option> <option>যোগাযোগ করা হয়েছে</option> <option>সম্পন্ন</option> <option>বাতিল</option> </select> </div> )) )} </section>
+      )}
+
+      {tab === "settings" && (
+        <section className="admin-card"> <h2>ওয়েবসাইটের তথ্য</h2> <form className="admin-form" onSubmit={saveBusinessSettings}> <label> ফার্মেসির নাম <input value={settings.shop_name} onChange={(e) => setSettings({ ...settings, shop_name: e.target.value }) } /> </label> <label> মালিকের নাম <input value={settings.owner_name} onChange={(e) => setSettings({ ...settings, owner_name: e.target.value }) } /> </label> <label> ঠিকানা <input value={settings.address} onChange={(e) => setSettings({ ...settings, address: e.target.value }) } /> </label> <label> ফোন <input value={settings.phone} onChange={(e) => setSettings({ ...settings, phone: e.target.value }) } /> </label> <label> WhatsApp <input value={settings.whatsapp} onChange={(e) => setSettings({ ...settings, whatsapp: e.target.value }) } /> </label> <label> ইমেইল <input type="email" value={settings.email} onChange={(e) => setSettings({ ...settings, email: e.target.value }) } /> </label> <label> হোমপেজ শিরোনাম <input value={settings.hero_title_bn} onChange={(e) => setSettings({ ...settings, hero_title_bn: e.target.value }) } /> </label> <label> হোমপেজের বিবরণ <textarea value={settings.hero_text_bn} onChange={(e) => setSettings({ ...settings, hero_text_bn: e.target.value }) } /> </label> <button disabled={busy}>তথ্য সংরক্ষণ</button> </form> <p className="muted"> এই তথ্যগুলো Database-এ সংরক্ষিত হবে। হোমপেজে দেখাতে বর্তমান হোমপেজ কোডে site_content থেকে তথ্য পড়ার সংযোগও লাগবে। </p> </section>
+      )}
+      <footer className="admin-footer">
+        <a href="/">← ওয়েবসাইটে ফিরে যান</a>
+        <button className="secondary" onClick={refresh}> সব তথ্য রিফ্রেশ </button>
+      </footer>
+    </main>
   );
 }
-
-const styles = {
-  wrap: {
-    maxWidth: 900,
-    margin: "0 auto",
-    padding: "24px 16px",
-    fontFamily: "Arial,sans-serif",
-    color: "#173b2d",
-  },
-  panel: {
-    background: "#fff",
-    border: "1px solid #d8e7df",
-    borderRadius: 14,
-    padding: 20,
-    marginBottom: 18,
-    boxShadow: "0 4px 18px #1233",
-  },
-  heading: { color: "#075b43", margin: "0 0 8px" },
-  form: { display: "grid", gap: 13 },
-  input: {
-    display: "block",
-    width: "100%",
-    boxSizing: "border-box",
-    padding: 12,
-    border: "1px solid #b8cfc2",
-    borderRadius: 8,
-    marginTop: 5,
-    fontSize: 16,
-  },
-  button: {
-    background: "#087f5b",
-    color: "white",
-    border: 0,
-    borderRadius: 8,
-    padding: "12px 18px",
-    fontSize: 15,
-    fontWeight: 700,
-    cursor: "pointer",
-  },
-  secondary: {
-    background: "#e8f3ed",
-    color: "#075b43",
-    border: "1px solid #b8d5c5",
-    borderRadius: 8,
-    padding: "9px 13px",
-    cursor: "pointer",
-  },
-  danger: {
-    background: "#fff0f0",
-    color: "#a22",
-    border: "1px solid #e8baba",
-    borderRadius: 8,
-    padding: "9px 13px",
-    cursor: "pointer",
-  },
-  check: { display: "flex", alignItems: "center", gap: 8 },
-  actions: { display: "flex", gap: 8, flexWrap: "wrap" },
-  row: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 10,
-  },
-  item: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-    padding: "13px 0",
-    borderTop: "1px solid #e2eee7",
-    flexWrap: "wrap",
-  },
-  top: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-    marginBottom: 18,
-    flexWrap: "wrap",
-  },
-  link: { display: "inline-block", color: "#087f5b", margin: "12px 0" },
-};
