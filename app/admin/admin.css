@@ -1,0 +1,269 @@
+* {
+  box-sizing: border-box;
+}
+.admin-wrap {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 22px 16px 48px;
+  color: #173d32;
+  font-family: Arial, sans-serif;
+}
+.admin-top,
+.section-head,
+.list-row,
+.actions,
+.admin-tabs,
+.footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.admin-top {
+  background: #064b39;
+  color: #fff;
+  border-radius: 16px;
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+.admin-top h1 {
+  margin: 0 0 5px;
+  font-size: 25px;
+}
+.admin-top h1 span {
+  color: #b8ead3;
+}
+.admin-top small {
+  color: #d5eee3;
+}
+.admin-card {
+  background: #fff;
+  border: 1px solid #d8e8df;
+  border-radius: 16px;
+  padding: 20px;
+  margin: 16px 0;
+  box-shadow: 0 4px 18px #073e3010;
+}
+.admin-card h2 {
+  margin: 0 0 14px;
+  color: #075b43;
+  font-size: 21px;
+}
+.login-card {
+  max-width: 440px;
+  margin: 8vh auto;
+}
+.admin-form,
+.login-card form {
+  display: grid;
+  gap: 12px;
+}
+.admin-form label,
+.login-card label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.admin-form input,
+.admin-form textarea,
+.login-card input,
+.chat-form input,
+.order-row select {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid #c9ddd1;
+  border-radius: 9px;
+  font: inherit;
+  background: #fff;
+  color: #183c31;
+}
+.admin-form textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+.admin-form .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-form .check input {
+  width: auto;
+}
+.admin-wrap button {
+  border: 0;
+  border-radius: 9px;
+  background: #087f5b;
+  color: #fff;
+  padding: 10px 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.admin-wrap button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.admin-wrap button.secondary {
+  background: #e9f3ed;
+  color: #17533e;
+}
+.admin-wrap button.danger {
+  background: #fff0ee;
+  color: #b42318;
+}
+.admin-tabs {
+  justify-content: flex-start;
+  overflow: auto;
+  padding: 5px 0 10px;
+}
+.admin-tabs button {
+  white-space: nowrap;
+  background: #eaf3ee;
+  color: #235642;
+}
+.admin-tabs button.active {
+  background: #075b43;
+  color: #fff;
+}
+.notice {
+  background: #eaf7ef;
+  border: 1px solid #b7dfc6;
+  padding: 12px 14px;
+  border-radius: 10px;
+  margin: 12px 0;
+}
+.notice-x {
+  float: right !important;
+  padding: 0 7px !important;
+  background: transparent !important;
+  color: #164a36 !important;
+  font-size: 20px;
+}
+.list-row {
+  padding: 13px 0;
+  border-top: 1px solid #e5eee8;
+}
+.list-row > div:first-child {
+  min-width: 0;
+}
+.list-row small {
+  display: block;
+  color: #668176;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.list-row strong {
+  overflow-wrap: anywhere;
+}
+.muted {
+  color: #668176;
+  font-size: 14px;
+}
+.actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.chat-log {
+  height: 330px;
+  overflow: auto;
+  background: #f5faf7;
+  border: 1px solid #e0eee5;
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.chat-bubble {
+  max-width: 88%;
+  padding: 11px 13px;
+  border-radius: 12px;
+  white-space: pre-wrap;
+  line-height: 1.5;
+  font-size: 14px;
+}
+.chat-bubble.assistant {
+  background: #e5f3eb;
+  align-self: flex-start;
+}
+.chat-bubble.user {
+  background: #075b43;
+  color: #fff;
+  align-self: flex-end;
+}
+.chat-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.chat-form input {
+  flex: 1;
+  min-width: 0;
+}
+.proposal {
+  border: 1px solid #9ac9aa;
+  background: #f0faf3;
+  border-radius: 12px;
+  padding: 14px;
+  margin: 12px 0;
+}
+.proposal button {
+  margin: 4px 8px 0 0;
+}
+.admin-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 22px;
+}
+.admin-footer a {
+  color: #087f5b;
+  text-decoration: none;
+  font-weight: 700;
+}
+.order-row select {
+  max-width: 190px;
+}
+.section-head {
+  margin-bottom: 8px;
+}
+.section-head h2 {
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .admin-wrap {
+    padding: 12px;
+  }
+  .admin-top {
+    padding: 14px;
+  }
+  .admin-top h1 {
+    font-size: 21px;
+  }
+  .admin-card {
+    padding: 15px;
+  }
+  .list-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .list-row .actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .chat-form {
+    flex-direction: column;
+  }
+  .chat-form button {
+    width: 100%;
+  }
+  .admin-footer {
+    align-items: flex-start;
+    gap: 10px;
+    flex-direction: column;
+  }
+  .order-row select {
+    max-width: 100%;
+    width: 100%;
+  }
+}
