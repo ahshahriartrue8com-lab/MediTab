@@ -4,9 +4,9 @@ import { getSite, getOffers } from "../lib/content";
 export const dynamic = "force-dynamic";
 
 const features = [
-  ["💊", "ঔষধের তথ্য", "প্রয়োজনীয় পণ্যের তথ্য ও মূল্য দেখুন"],
-  ["🎁", "বিশেষ অফার", "নতুন অফার ও ডিসকাউন্ট জানতে পারবেন"],
-  ["📞", "সহজ যোগাযোগ", "ফোন বা WhatsApp-এ যোগাযোগ করুন"],
+  ["💊", "ঔষধের তথ্য", "প্রয়োজনীয় পণ্যের তথ্য ও মূল্য দেখুন", "/products"],
+  ["🎁", "বিশেষ অফার", "নতুন অফার ও ডিসকাউন্ট জানতে পারবেন", "#offers"],
+  ["📞", "সহজ যোগাযোগ", "ফোন বা WhatsApp-এ যোগাযোগ করুন", "#contact"],
 ];
 
 export default async function Home() {
@@ -41,12 +41,12 @@ export default async function Home() {
           <div className="container">
             <h2>আমাদের সেবাসমূহ</h2>
             <div className="products">
-              {features.map(([icon, title, desc]) => (
-                <div className="product" key={title}>
+              {features.map(([icon, title, desc, href]) => (
+                <a className="product" key={title} href={href}>
                   <h2>{icon}</h2>
                   <h3>{title}</h3>
                   <p>{desc}</p>
-                </div>
+                </a>
               ))}
             </div>
           </div>
