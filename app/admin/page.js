@@ -220,9 +220,10 @@ export default function AdminPage() {
   const saveOffer = async (e) => {
     e.preventDefault();
     setBusy(true);
+    const payload = { ...offer, start_date: offer.start_date || null, end_date: offer.end_date || null };
     const result = editingOffer
-      ? await supabase.from("offers").update(offer).eq("id", editingOffer)
-      : await supabase.from("offers").insert(offer);
+      ? await supabase.from("offers").update(payload).eq("id", editingOffer)
+      : await supabase.from("offers").insert(payload);
     setBusy(false);
     if (result.error) return setNotice(result.error.message);
     setOffer(blankOffer);
@@ -300,20 +301,37 @@ export default function AdminPage() {
 
   // Free, rule-based assistant: proposes supported changes and asks for approval.
   const runAssistant = () => {
-    const q = command.trim();
-    if (!q) return;
+    const raw = command.trim();
+    if (!raw) return;
+    const q = raw.replace(/[০-৯]/g, (d) => "০১২৩৪৫৬৭৮৯".indexOf(d));
     const lower = q.toLowerCase();
-    setChat((c) => [...c, { role: "user", text: q }]);
+    setChat((c) => [...c, { role: "user", text: raw }]);
     setCommand("");
     let next = null;
     const priceMatch = q.match(
       /(.+?)\s*(?:এর|র)\s*দাম\s*(\d+(?:\.\d+)?)\s*টাকা/
     );
-    const discountMatch = q.match(/(.+?)\s*(\d+(?:\.\d+)?)\s*%\s*ছাড়/);
-    const findProduct = (name) =>
-      products.find((p) =>
-        p.name.toLowerCase().includes(name.trim().toLowerCase())
-      );
+    const discountMatch = q.match(/(.+?)\s*(\d+(?:\.\d+)?)\s*%\s*ছা/);
+    let ambiguous = "";
+    const findProduct = (input) => {
+      const name = input
+        .replace(/\s*-\s*(?:এর|এ|তে|র)?\s*$/, "")
+        .replace(/\s+(?:এর|এ|তে)\s*$/, "")
+        .trim()
+        .toLowerCase();
+      const exact = products.filter((p) => p.name.trim().toLowerCase() === name);
+      const found = exact.length ? exact : products.filter((p) => p.name.toLowerCase().includes(name));
+      if (found.length > 1) ambiguous = found.map((p) => `${p.name} (${p.company || "-"})`).join(", ");
+      return found.length === 1 ? found[0] : null;
+    };
+    const notFound = () =>
+      ambiguous
+        ? `একাধিক পণ্য মিলেছে: ${ambiguous}। পুরো নাম লিখুন, অথবা “পণ্য” ট্যাব থেকে বদলান।`
+        : "এই নামে পণ্য খুঁজে পাইনি।";
+    if (discountMatch && !priceMatch && Number(discountMatch[2]) > 100) {
+      setChat((c) => [...c, { role: "assistant", text: "ছাড় ১০০%-এর বেশি হতে পারে না।" }]);
+      return;
+    }
     if (priceMatch) {
       const p = findProduct(priceMatch[1]);
       if (p)
@@ -328,7 +346,7 @@ export default function AdminPage() {
           ...c,
           {
             role: "assistant",
-            text: "এই নামে পণ্য খুঁজে পাইনি। পণ্যের নামটি Admin-এর পণ্য তালিকায় আছে কি না দেখুন।",
+            text: notFound(),
           },
         ]);
     } else if (discountMatch) {
@@ -343,7 +361,7 @@ export default function AdminPage() {
       else
         setChat((c) => [
           ...c,
-          { role: "assistant", text: "এই নামে পণ্য খুঁজে পাইনি।" },
+          { role: "assistant", text: notFound() },
         ]);
     } else if (lower.includes("সব পণ্য") || lower.includes("product list")) {
       setChat((c) => [
@@ -442,7 +460,7 @@ export default function AdminPage() {
       )}
 
       {tab === "settings" && (
-        <section className="admin-card"> <h2>ওয়েবসাইটের তথ্য</h2> <form className="admin-form" onSubmit={saveBusinessSettings}> <label> ফার্মেসির নাম <input value={settings.shop_name} onChange={(e) => setSettings({ ...settings, shop_name: e.target.value }) } /> </label> <label> মালিকের নাম <input value={settings.owner_name} onChange={(e) => setSettings({ ...settings, owner_name: e.target.value }) } /> </label> <label> ঠিকানা <input value={settings.address} onChange={(e) => setSettings({ ...settings, address: e.target.value }) } /> </label> <label> ফোন <input value={settings.phone} onChange={(e) => setSettings({ ...settings, phone: e.target.value }) } /> </label> <label> WhatsApp <input value={settings.whatsapp} onChange={(e) => setSettings({ ...settings, whatsapp: e.target.value }) } /> </label> <label> ইমেইল <input type="email" value={settings.email} onChange={(e) => setSettings({ ...settings, email: e.target.value }) } /> </label> <label> হোমপেজ শিরোনাম <input value={settings.hero_title_bn} onChange={(e) => setSettings({ ...settings, hero_title_bn: e.target.value }) } /> </label> <label> হোমপেজের বিবরণ <textarea value={settings.hero_text_bn} onChange={(e) => setSettings({ ...settings, hero_text_bn: e.target.value }) } /> </label> <button disabled={busy}>তথ্য সংরক্ষণ</button> </form> <p className="muted"> এই তথ্যগুলো Database-এ সংরক্ষিত হবে। হোমপেজে দেখাতে বর্তমান হোমপেজ কোডে site_content থেকে তথ্য পড়ার সংযোগও লাগবে। </p> </section>
+        <section className="admin-card"> <h2>ওয়েবসাইটের তথ্য</h2> <form className="admin-form" onSubmit={saveBusinessSettings}> <label> ফার্মেসির নাম <input value={settings.shop_name} onChange={(e) => setSettings({ ...settings, shop_name: e.target.value }) } /> </label> <label> মালিকের নাম <input value={settings.owner_name} onChange={(e) => setSettings({ ...settings, owner_name: e.target.value }) } /> </label> <label> ঠিকানা <input value={settings.address} onChange={(e) => setSettings({ ...settings, address: e.target.value }) } /> </label> <label> ফোন <input value={settings.phone} onChange={(e) => setSettings({ ...settings, phone: e.target.value }) } /> </label> <label> WhatsApp <input value={settings.whatsapp} onChange={(e) => setSettings({ ...settings, whatsapp: e.target.value }) } /> </label> <label> ইমেইল <input type="email" value={settings.email} onChange={(e) => setSettings({ ...settings, email: e.target.value }) } /> </label> <label> হোমপেজ শিরোনাম <input value={settings.hero_title_bn} onChange={(e) => setSettings({ ...settings, hero_title_bn: e.target.value }) } /> </label> <label> হোমপেজের বিবরণ <textarea value={settings.hero_text_bn} onChange={(e) => setSettings({ ...settings, hero_text_bn: e.target.value }) } /> </label> <button disabled={busy}>তথ্য সংরক্ষণ</button> </form> <p className="muted"> এই তথ্যগুলো Database-এ সংরক্ষিত হবে। সংরক্ষণের পর হোমপেজ রিফ্রেশ করলে দেখা যাবে। </p> </section>
       )}
       <footer className="admin-footer">
         <a href="/">← ওয়েবসাইটে ফিরে যান</a>
