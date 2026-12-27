@@ -64,6 +64,7 @@ export default function AdminPage() {
 
   const money = (v) => `৳ ${Number(v || 0).toLocaleString("en-BD")}`;
   const refresh = async () => {
+    setBusy(true);
     const [p, o, r, s] = await Promise.all([
       supabase
         .from("products")
@@ -80,20 +81,44 @@ export default function AdminPage() {
         .limit(100),
       supabase.from("site_content").select("*"),
     ]);
+    if (p.error || o.error || r.error || s.error) {
+      setNotice(
+        [p.error, o.error, r.error, s.error]
+          .filter(Boolean)
+          .map((e) => e.message)
+          .join(" · ")
+      );
+    }
     if (!p.error) setProducts(p.data || []);
     if (!o.error) setOffers(o.data || []);
     if (!r.error) setOrders(r.data || []);
-    if (s.data) {
-      const next = { ...settings };
-      s.data.forEach((row) => {
-        if (row.section_key === "business") Object.assign(next, row);
-        if (row.section_key === "homepage") {
-          next.hero_title_bn = row.title_bn || next.hero_title_bn;
-          next.hero_text_bn = row.content_bn || next.hero_text_bn;
+    if (!s.error && s.data) {
+      const businessRow = s.data.find((row) => row.section_key === "business");
+      const homepageRow = s.data.find((row) => row.section_key === "homepage");
+      let details = {};
+      if (businessRow?.content_bn) {
+        try {
+          details =
+            typeof businessRow.content_bn === "string"
+              ? JSON.parse(businessRow.content_bn)
+              : businessRow.content_bn;
+        } catch (_) {
+          details = {};
         }
-      });
-      setSettings(next);
+      }
+      setSettings((current) => ({
+        ...current,
+        shop_name: businessRow?.title_bn || current.shop_name,
+        owner_name: details.owner_name || current.owner_name,
+        address: details.address || current.address,
+        phone: details.phone || current.phone,
+        whatsapp: details.whatsapp || current.whatsapp,
+        email: details.email || current.email,
+        hero_title_bn: homepageRow?.title_bn || current.hero_title_bn,
+        hero_text_bn: homepageRow?.content_bn || current.hero_text_bn,
+      }));
     }
+    setBusy(false);
   };
 
   useEffect(() => {
@@ -223,6 +248,7 @@ export default function AdminPage() {
   const saveBusinessSettings = async (e) => {
     e.preventDefault();
     setBusy(true);
+    setNotice("তথ্য সংরক্ষণ হচ্ছে...");
     const business = {
       section_key: "business",
       title_bn: settings.shop_name,
@@ -243,15 +269,33 @@ export default function AdminPage() {
       content_bn: settings.hero_text_bn,
       content_en: "",
     };
-    const a = await supabase
-      .from("site_content")
-      .upsert(business, { onConflict: "section_key" });
-    const b = await supabase
-      .from("site_content")
-      .upsert(homepage, { onConflict: "section_key" });
+    const saveSection = async (row) => {
+      const existing = await supabase
+        .from("site_content")
+        .select("id")
+        .eq("section_key", row.section_key)
+        .limit(1)
+        .maybeSingle();
+      if (existing.error) return existing.error;
+      if (existing.data?.id) {
+        const updated = await supabase
+          .from("site_content")
+          .update(row)
+          .eq("id", existing.data.id);
+        return updated.error;
+      }
+      const inserted = await supabase.from("site_content").insert(row);
+      return inserted.error;
+    };
+    const firstError = await saveSection(business);
+    const secondError = firstError ? null : await saveSection(homepage);
     setBusy(false);
-    setNotice(a.error?.message || b.error?.message || "তথ্য সংরক্ষণ হয়েছে।");
+    if (firstError || secondError) {
+      setNotice(`তথ্য সংরক্ষণ হয়নি: ${(firstError || secondError).message}`);
+      return;
+    }
     await refresh();
+    setNotice("সফল! সাইটের তথ্য Database-এ সংরক্ষণ হয়েছে।");
   };
 
   // Free, rule-based assistant: proposes supported changes and asks for approval.
@@ -386,7 +430,7 @@ export default function AdminPage() {
     );
 
   return (
-    <main className="admin-wrap"> <header className="admin-top"> <div> <h1> MediTab <span>Admin</span> </h1> <small>{session.user.email}</small> </div> <button className="secondary" onClick={logout}> লগআউট </button> </header> {notice && ( <div className="notice"> {notice} <button className="notice-x" onClick={() => setNotice("")}> × </button> </div> )} <nav className="admin-tabs"> {[ ["chat", "AI সহকারী"], ["products", "পণ্য"], ["offers", "অফার"], ["orders", "অর্ডার"], ["settings", "সাইট তথ্য"], ].map(([id, label]) => ( <button key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)} > {label} </button> ))} </nav> {tab === "chat" && ( <section className="admin-card"> <h2>নিজস্ব MediTab Assistant</h2> <p className="muted"> এটি API-খরচবিহীন কমান্ড সহকারী। সমর্থিত পরিবর্তন আগে দেখাবে, আপনার অনুমতি ছাড়া কিছু প্রকাশ করবে না। </p> <div className="chat-log"> {chat.map((m, i) => ( <div key={i} className={`chat-bubble ${m.role}`}> {m.text} </div> ))} </div> {proposal && ( <div className="proposal"> <strong>পরিবর্তনের Preview</strong> <p>{proposal.summary}</p> <button disabled={busy} onClick={approveProposal}> অনুমোদন করে প্রকাশ </button> <button className="secondary" onClick={() => setProposal(null)}> বাতিল </button> </div> )} <form className="chat-form" onSubmit={(e) => { e.preventDefault(); runAssistant(); }} > <input value={command} onChange={(e) => setCommand(e.target.value)} placeholder="যেমন: Napa 500-এর দাম ১৫ টাকা করো" /> <button>পাঠান</button> </form> </section> )} {tab === "products" && ( <> <section className="admin-card"> <h2>{editingProduct ? "পণ্য সম্পাদনা" : "নতুন পণ্য যোগ করুন"}</h2> <form className="admin-form" onSubmit={saveProduct}> <label> পণ্যের নাম * <input value={product.name} onChange={(e) => setProduct({ ...product, name: e.target.value }) } required /> </label> <label> কোম্পানি <input value={product.company} onChange={(e) => setProduct({ ...product, company: e.target.value }) } /> </label> <label> বিবরণ <textarea value={product.description} onChange={(e) => setProduct({ ...product, description: e.target.value }) } /> </label> <label> দাম (৳) * <input type="number" min="0" step="0.01" value={product.price} onChange={(e) => setProduct({ ...product, price: e.target.value }) } required /> </label> <label> ছাড় (%) <input type="number" min="0" max="100" value={product.discount_percent} onChange={(e) => setProduct({ ...product, discount_percent: e.target.value }) } /> </label> <label> ছবির URL <input value={product.image_url} onChange={(e) => setProduct({ ...product, image_url: e.target.value }) } placeholder="https://..." /> </label> <label className="check"> <input type="checkbox" checked={product.is_active} onChange={(e) => setProduct({ ...product, is_active: e.target.checked }) } />{" "} ওয়েবসাইটে দেখাবে </label> <div className="actions"> <button disabled={busy}> {editingProduct ? "পরিবর্তন সংরক্ষণ" : "পণ্য যোগ করুন"} </button> {editingProduct && ( <button type="button" className="secondary" onClick={() => { setEditingProduct(null); setProduct(blankProduct); }} > বাতিল </button> )} </div> </form> </section> <section className="admin-card"> <div className="section-head"> <h2>পণ্যের তালিকা ({products.length})</h2> <button className="secondary" onClick={refresh}> রিফ্রেশ </button> </div> {products.map((p) => ( <div className="list-row" key={p.id}> <div> <strong>{p.name}</strong> <small> {p.company} · {money(p.price)} ·{" "} {p.is_active ? "সক্রিয়" : "বন্ধ"} </small> </div> <div className="actions"> <button className="secondary" onClick={() => editProduct(p)}> এডিট </button> <button className="danger" onClick={() => deleteProduct(p.id)} > মুছুন </button> </div> </div> ))} </section> </>
+    <main className="admin-wrap"> <header className="admin-top"> <div className="admin-brand"> <h1> MediTab <span>Admin</span> </h1> <small>{session.user.email}</small> </div> <div className="admin-top-actions"> <a className="admin-home-link" href="/"> ওয়েবসাইট </a> <button className="secondary" onClick={refresh} disabled={busy}> {busy ? "রিফ্রেশ হচ্ছে..." : "সব তথ্য রিফ্রেশ"} </button> <button className="secondary" onClick={logout}> লগআউট </button> </div> </header> {notice && ( <div className="notice"> {notice} <button className="notice-x" onClick={() => setNotice("")}> × </button> </div> )} <nav className="admin-tabs"> {[ ["chat", "AI সহকারী"], ["products", "পণ্য"], ["offers", "অফার"], ["orders", "অর্ডার"], ["settings", "সাইট তথ্য"], ].map(([id, label]) => ( <button key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)} > {label} </button> ))} </nav> {tab === "chat" && ( <section className="admin-card"> <h2>নিজস্ব MediTab Assistant</h2> <p className="muted"> এটি API-খরচবিহীন কমান্ড সহকারী। সমর্থিত পরিবর্তন আগে দেখাবে, আপনার অনুমতি ছাড়া কিছু প্রকাশ করবে না। </p> <div className="chat-log"> {chat.map((m, i) => ( <div key={i} className={`chat-bubble ${m.role}`}> {m.text} </div> ))} </div> {proposal && ( <div className="proposal"> <strong>পরিবর্তনের Preview</strong> <p>{proposal.summary}</p> <button disabled={busy} onClick={approveProposal}> অনুমোদন করে প্রকাশ </button> <button className="secondary" onClick={() => setProposal(null)}> বাতিল </button> </div> )} <form className="chat-form" onSubmit={(e) => { e.preventDefault(); runAssistant(); }} > <input value={command} onChange={(e) => setCommand(e.target.value)} placeholder="যেমন: Napa 500-এর দাম ১৫ টাকা করো" /> <button>পাঠান</button> </form> </section> )} {tab === "products" && ( <> <section className="admin-card"> <h2>{editingProduct ? "পণ্য সম্পাদনা" : "নতুন পণ্য যোগ করুন"}</h2> <form className="admin-form" onSubmit={saveProduct}> <label> পণ্যের নাম * <input value={product.name} onChange={(e) => setProduct({ ...product, name: e.target.value }) } required /> </label> <label> কোম্পানি <input value={product.company} onChange={(e) => setProduct({ ...product, company: e.target.value }) } /> </label> <label> বিবরণ <textarea value={product.description} onChange={(e) => setProduct({ ...product, description: e.target.value }) } /> </label> <label> দাম (৳) * <input type="number" min="0" step="0.01" value={product.price} onChange={(e) => setProduct({ ...product, price: e.target.value }) } required /> </label> <label> ছাড় (%) <input type="number" min="0" max="100" value={product.discount_percent} onChange={(e) => setProduct({ ...product, discount_percent: e.target.value }) } /> </label> <label> ছবির URL <input value={product.image_url} onChange={(e) => setProduct({ ...product, image_url: e.target.value }) } placeholder="https://..." /> </label> <label className="check"> <input type="checkbox" checked={product.is_active} onChange={(e) => setProduct({ ...product, is_active: e.target.checked }) } />{" "} ওয়েবসাইটে দেখাবে </label> <div className="actions"> <button disabled={busy}> {editingProduct ? "পরিবর্তন সংরক্ষণ" : "পণ্য যোগ করুন"} </button> {editingProduct && ( <button type="button" className="secondary" onClick={() => { setEditingProduct(null); setProduct(blankProduct); }} > বাতিল </button> )} </div> </form> </section> <section className="admin-card"> <div className="section-head"> <h2>পণ্যের তালিকা ({products.length})</h2> <button className="secondary" onClick={refresh}> রিফ্রেশ </button> </div> {products.map((p) => ( <div className="list-row" key={p.id}> <div> <strong>{p.name}</strong> <small> {p.company} · {money(p.price)} ·{" "} {p.is_active ? "সক্রিয়" : "বন্ধ"} </small> </div> <div className="actions"> <button className="secondary" onClick={() => editProduct(p)}> এডিট </button> <button className="danger" onClick={() => deleteProduct(p.id)} > মুছুন </button> </div> </div> ))} </section> </>
       )}
 
       {tab === "offers" && (
@@ -402,7 +446,7 @@ export default function AdminPage() {
       )}
       <footer className="admin-footer">
         <a href="/">← ওয়েবসাইটে ফিরে যান</a>
-        <button className="secondary" onClick={refresh}> সব তথ্য রিফ্রেশ </button>
+        <a href="/admin">Admin Dashboard</a>
       </footer>
     </main>
   );
