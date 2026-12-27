@@ -120,3 +120,19 @@ footer {
     justify-content: center;
   }
 }
+
+/* MediTab: cards, order form, mobile */
+.pic { width: 100%; height: 160px; object-fit: contain; }
+section p { line-height: 1.7; overflow-wrap: anywhere; }
+.order { margin-top: 14px; }
+.order summary { cursor: pointer; background: #35c879; color: #062116; padding: 11px; border-radius: 9px; font-weight: bold; text-align: center; }
+.order form { display: grid; gap: 8px; margin-top: 10px; }
+.order input { width: 100%; padding: 11px; border-radius: 8px; border: 1px solid #24513d; font-size: 16px; }
+.order button { padding: 11px; border: 0; border-radius: 8px; background: #68eda9; color: #062116; font-weight: bold; }
+.admin-wrap:not(:has(.admin-card)) { color: #f1fff7; }
+.admin-footer a { color: #68eda9; }
+@media (max-width: 600px) {
+  .links { display: flex; flex-wrap: wrap; justify-content: center; }
+  nav .links a { margin: 0; padding: 8px 10px; }
+  section { padding: 38px 0; }
+}
