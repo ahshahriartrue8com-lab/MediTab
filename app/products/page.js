@@ -4,12 +4,14 @@ import OrderForm from "./OrderForm";
 
 export const dynamic = "force-dynamic";
 
-export default async function ProductsPage() {
-  const { data: products, error } = await supabase
+export default async function ProductsPage({ searchParams }) {
+  const q = String((await searchParams)?.q || "").trim().toLowerCase();
+  const { data, error } = await supabase
     .from("products")
     .select("id, name, company, description, price, discount_percent, image_url")
     .eq("is_active", true)
     .order("created_at", { ascending: false });
+  const products = (data || []).filter((p) => `${p.name} ${p.company} ${p.description}`.toLowerCase().includes(q));
 
   return (
     <main style={{ maxWidth: "1100px", margin: "auto", padding: "24px", fontFamily: "sans-serif" }}>
@@ -17,10 +19,15 @@ export default async function ProductsPage() {
 
       <h1 style={{ color: "#68eda9", marginTop: "24px" }}>আমাদের পণ্য</h1>
 
+      <form style={{ display: "flex", gap: 8, margin: "16px 0" }}>
+        <input name="q" type="search" defaultValue={q} placeholder="পণ্য বা কোম্পানির নাম লিখুন" aria-label="পণ্য খুঁজুন" style={{ flex: 1, minWidth: 0, padding: 12, borderRadius: 8, fontSize: 16 }} />
+        <button style={{ padding: "0 18px", border: 0, borderRadius: 8, background: "#68eda9", color: "#062116", fontWeight: "bold" }}>খুঁজুন</button>
+      </form>
+
       {error ? (
         <p>পণ্য লোড করা যাচ্ছে না। পরে আবার চেষ্টা করুন।</p>
       ) : !products || products.length === 0 ? (
-        <p>এখনো কোনো পণ্য যোগ করা হয়নি।</p>
+        <p>{q ? "এই নামে কোনো পণ্য পাওয়া যায়নি।" : "এখনো কোনো পণ্য যোগ করা হয়নি।"}</p>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
           {products.map((product) => (
